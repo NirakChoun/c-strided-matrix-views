@@ -1,0 +1,44 @@
+#ifndef MATRIX_VIEW_H
+#define MATRIX_VIEW_H
+
+#include <stddef.h>
+
+typedef enum {
+    MATRIX_OK = 0,
+    MATRIX_INVALID_ARGUMENT,
+    MATRIX_OVERFLOW,
+    MATRIX_OUT_OF_BOUNDS
+} matrix_status;
+
+/* Borrowed, read-only view. The backing array must outlive the view.
+ * Callers must supply its actual element count and a valid array pointer.
+ * All strides and offsets are measured in float elements.
+ */
+typedef struct {
+    const float *data;
+    size_t capacity;
+    size_t base;
+    size_t rows;
+    size_t cols;
+    size_t row_stride;
+    size_t col_stride;
+} matrix_view;
+
+/* Nonempty shapes and positive strides only. On error, *out is unchanged.
+ * Overlapping logical elements are permitted for read-only views.
+ */
+matrix_status matrix_view_init(matrix_view *out, const float *data,
+                               size_t capacity, size_t base,
+                               size_t rows, size_t cols,
+                               size_t row_stride, size_t col_stride);
+
+matrix_status matrix_view_row_major(matrix_view *out, const float *data,
+                                    size_t capacity, size_t rows, size_t cols);
+matrix_status matrix_view_col_major(matrix_view *out, const float *data,
+                                    size_t capacity, size_t rows, size_t cols);
+
+/* On error, *out is unchanged. Caller must provide valid output storage. */
+matrix_status matrix_view_get(const matrix_view *view, size_t row, size_t col,
+                              float *out);
+
+#endif

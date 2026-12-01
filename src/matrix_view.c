@@ -1,0 +1,101 @@
+#include "matrix_view.h"
+
+#include <stdint.h>
+
+static matrix_status checked_offset(const matrix_view *view, size_t row,
+                                    size_t col, size_t *out)
+{
+    if (row > SIZE_MAX / view->row_stride ||
+        col > SIZE_MAX / view->col_stride) {
+        return MATRIX_OVERFLOW;
+    }
+
+    const size_t row_offset = row * view->row_stride;
+    const size_t col_offset = col * view->col_stride;
+
+    if (row_offset > SIZE_MAX - view->base) {
+        return MATRIX_OVERFLOW;
+    }
+    const size_t partial = view->base + row_offset;
+    if (col_offset > SIZE_MAX - partial) {
+        return MATRIX_OVERFLOW;
+    }
+    const size_t offset = partial + col_offset;
+    if (offset >= view->capacity) {
+        return MATRIX_OUT_OF_BOUNDS;
+    }
+    *out = offset;
+    return MATRIX_OK;
+}
+
+static matrix_status validate_view(const matrix_view *view)
+{
+    if (view == NULL || view->data == NULL || view->capacity == 0 ||
+        view->rows == 0 || view->cols == 0 ||
+        view->row_stride == 0 || view->col_stride == 0) {
+        return MATRIX_INVALID_ARGUMENT;
+    }
+    if (view->capacity > SIZE_MAX / sizeof *view->data) {
+        return MATRIX_OVERFLOW;
+    }
+    size_t last;
+    return checked_offset(view, view->rows - 1, view->cols - 1, &last);
+}
+
+matrix_status matrix_view_init(matrix_view *out, const float *data,
+                               size_t capacity, size_t base,
+                               size_t rows, size_t cols,
+                               size_t row_stride, size_t col_stride)
+{
+    if (out == NULL) {
+        return MATRIX_INVALID_ARGUMENT;
+    }
+    const matrix_view candidate = {
+        .data = data,
+        .capacity = capacity,
+        .base = base,
+        .rows = rows,
+        .cols = cols,
+        .row_stride = row_stride,
+        .col_stride = col_stride
+    };
+    const matrix_status status = validate_view(&candidate);
+    if (status == MATRIX_OK) {
+        *out = candidate;
+    }
+    return status;
+}
+
+matrix_status matrix_view_row_major(matrix_view *out, const float *data,
+                                    size_t capacity, size_t rows, size_t cols)
+{
+    return matrix_view_init(out, data, capacity, 0, rows, cols, cols, 1);
+}
+
+matrix_status matrix_view_col_major(matrix_view *out, const float *data,
+                                    size_t capacity, size_t rows, size_t cols)
+{
+    return matrix_view_init(out, data, capacity, 0, rows, cols, 1, rows);
+}
+
+matrix_status matrix_view_get(const matrix_view *view, size_t row, size_t col,
+                              float *out)
+{
+    if (out == NULL) {
+        return MATRIX_INVALID_ARGUMENT;
+    }
+    const matrix_status status = validate_view(view);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    if (row >= view->rows || col >= view->cols) {
+        return MATRIX_OUT_OF_BOUNDS;
+    }
+    size_t offset;
+    const matrix_status access_status = checked_offset(view, row, col, &offset);
+    if (access_status != MATRIX_OK) {
+        return access_status;
+    }
+    *out = *(view->data + offset);
+    return MATRIX_OK;
+}
