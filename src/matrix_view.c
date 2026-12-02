@@ -99,3 +99,44 @@ matrix_status matrix_view_get(const matrix_view *view, size_t row, size_t col,
     *out = *(view->data + offset);
     return MATRIX_OK;
 }
+
+/* Validate the parent before computing the origin of a smaller view. */
+static matrix_status slice_origin(const matrix_view *view, size_t row,
+                                  size_t col, matrix_view *out, size_t *base)
+{
+    if (out == NULL) {
+        return MATRIX_INVALID_ARGUMENT;
+    }
+    const matrix_status status = validate_view(view);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    if (row >= view->rows || col >= view->cols) {
+        return MATRIX_OUT_OF_BOUNDS;
+    }
+    return checked_offset(view, row, col, base);
+}
+
+matrix_status matrix_view_row_slice(const matrix_view *view, size_t row,
+                                    matrix_view *out)
+{
+    size_t base;
+    const matrix_status status = slice_origin(view, row, 0, out, &base);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    return matrix_view_init(out, view->data, view->capacity, base,
+                            1, view->cols, view->row_stride, view->col_stride);
+}
+
+matrix_status matrix_view_col_slice(const matrix_view *view, size_t col,
+                                    matrix_view *out)
+{
+    size_t base;
+    const matrix_status status = slice_origin(view, 0, col, out, &base);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    return matrix_view_init(out, view->data, view->capacity, base,
+                            view->rows, 1, view->row_stride, view->col_stride);
+}

@@ -41,4 +41,13 @@ matrix_status matrix_view_col_major(matrix_view *out, const float *data,
 matrix_status matrix_view_get(const matrix_view *view, size_t row, size_t col,
                               float *out);
 
+/* Return borrowed 1 x cols or rows x 1 views, retaining both strides.
+ * The source must be a valid initialized view. On error, *out is unchanged.
+ * In-place slicing (out == view) is supported for a writable source object.
+ */
+matrix_status matrix_view_row_slice(const matrix_view *view, size_t row,
+                                    matrix_view *out);
+matrix_status matrix_view_col_slice(const matrix_view *view, size_t col,
+                                    matrix_view *out);
+
 #endif

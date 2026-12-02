@@ -20,6 +20,28 @@ static matrix_status print_matrix(const matrix_view *view)
     return MATRIX_OK;
 }
 
+static matrix_status print_slices(const matrix_view *view)
+{
+    matrix_view row;
+    matrix_view col;
+    matrix_status status = matrix_view_row_slice(view, 1, &row);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    status = matrix_view_col_slice(view, 1, &col);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+
+    printf("Row 1 (%zu x %zu):\n", row.rows, row.cols);
+    status = print_matrix(&row);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    printf("Column 1 (%zu x %zu):\n", col.rows, col.cols);
+    return print_matrix(&col);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc != 2 || strcmp(argv[1], "demo") != 0) {
@@ -43,9 +65,17 @@ int main(int argc, char *argv[])
         fputs("Error: matrix access failed\n", stderr);
         return EXIT_FAILURE;
     }
+    if (print_slices(&row_major) != MATRIX_OK) {
+        fputs("Error: matrix slicing failed\n", stderr);
+        return EXIT_FAILURE;
+    }
     puts("Column-major view (2 x 3):");
     if (print_matrix(&col_major) != MATRIX_OK) {
         fputs("Error: matrix access failed\n", stderr);
+        return EXIT_FAILURE;
+    }
+    if (print_slices(&col_major) != MATRIX_OK) {
+        fputs("Error: matrix slicing failed\n", stderr);
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

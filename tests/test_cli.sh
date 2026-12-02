@@ -9,9 +9,19 @@ cat > "$tmp/expected" <<'OUTPUT'
 Row-major view (2 x 3):
 1.0 2.0 3.0
 4.0 5.0 6.0
+Row 1 (1 x 3):
+4.0 5.0 6.0
+Column 1 (2 x 1):
+2.0
+5.0
 Column-major view (2 x 3):
 1.0 3.0 5.0
 2.0 4.0 6.0
+Row 1 (1 x 3):
+2.0 4.0 6.0
+Column 1 (2 x 1):
+3.0
+4.0
 OUTPUT
 "$exe" demo > "$tmp/out" 2> "$tmp/err"
 cmp "$tmp/expected" "$tmp/out"

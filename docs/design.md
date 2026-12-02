@@ -6,7 +6,7 @@ I2: flat float storage, row-major and column-major interpretations, pointer
 arithmetic, row/column slices, read-only sum/min/max, transpose, naive matrix
 multiplication, and measurement of two loop orders at `-O2`.
 
-## Initial contract
+## View contract
 
 - Nonempty shapes, positive element strides, and a base element offset.
 - The caller owns a live backing array of initialized float elements and
@@ -23,10 +23,24 @@ multiplication, and measurement of two loop orders at `-O2`.
 - The public struct is initialized through constructors; do not modify fields
   directly. No heap allocation is necessary for the current demonstration.
 
+## Slice contract
+
+- A slice is another borrowed `matrix_view`, not a new allocation.
+- Row `i`: base becomes `base + i * row_stride`; shape becomes `1 x cols`.
+- Column `j`: base becomes `base + j * col_stride`; shape becomes `rows x 1`.
+- Both retain the original array pointer, capacity and strides. Singleton axes
+  retain their strides even though those strides are unused.
+- Validate the entire source view and selected index before constructing the
+  slice. Reuse checked offset arithmetic and the existing constructor.
+- The output is unchanged on error. Slicing into the same writable view object
+  is supported. Slices may outlive the parent metadata, but not the backing array.
+- Slices are read-only through this API; writes through another valid alias are
+  visible to subsequent accesses. No concurrent unsynchronized writes are allowed.
+
 ## Planned increments
 
-1. Checked matrix-view foundation (current).
-2. Row and column slices.
+1. Checked matrix-view foundation (complete).
+2. Row and column slices (complete).
 3. Const-correct numerical reductions and materialized transpose.
 4. Reference matrix multiplication and numerical comparison policy.
 5. Alternate loop order and a repeatable optimized benchmark.

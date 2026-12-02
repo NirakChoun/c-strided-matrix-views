@@ -81,11 +81,129 @@ static void test_errors(void)
     assert(value == -1.0f);
 }
 
+static void expect_metadata(const matrix_view *actual, const matrix_view *expected)
+{
+    assert(actual->data == expected->data);
+    assert(actual->capacity == expected->capacity);
+    assert(actual->base == expected->base);
+    assert(actual->rows == expected->rows);
+    assert(actual->cols == expected->cols);
+    assert(actual->row_stride == expected->row_stride);
+    assert(actual->col_stride == expected->col_stride);
+}
+
+static void test_slices(void)
+{
+    float data[] = {1, 2, 3, 4, 5, 6};
+    const float expected[2][2][3] = {
+        {{1, 2, 3}, {4, 5, 6}},
+        {{1, 3, 5}, {2, 4, 6}}
+    };
+    matrix_view parents[2];
+    assert(matrix_view_row_major(&parents[0], data, 6, 2, 3) == MATRIX_OK);
+    assert(matrix_view_col_major(&parents[1], data, 6, 2, 3) == MATRIX_OK);
+    for (size_t layout = 0; layout < 2; ++layout) {
+        const matrix_view *parent = &parents[layout];
+        const matrix_view original = *parent;
+        for (size_t i = 0; i < 2; ++i) {
+            matrix_view row;
+            assert(matrix_view_row_slice(parent, i, &row) == MATRIX_OK);
+            matrix_view wanted = original;
+            wanted.base = i * original.row_stride;
+            wanted.rows = 1;
+            expect_metadata(&row, &wanted);
+            for (size_t j = 0; j < 3; ++j) {
+                expect_value(&row, 0, j, expected[layout][i][j]);
+            }
+        }
+        for (size_t j = 0; j < 3; ++j) {
+            matrix_view col;
+            assert(matrix_view_col_slice(parent, j, &col) == MATRIX_OK);
+            matrix_view wanted = original;
+            wanted.base = j * original.col_stride;
+            wanted.cols = 1;
+            expect_metadata(&col, &wanted);
+            for (size_t i = 0; i < 2; ++i) {
+                expect_value(&col, i, 0, expected[layout][i][j]);
+            }
+        }
+        expect_metadata(parent, &original);
+    }
+
+    /* A borrowed slice observes changes made through the owning array. */
+    matrix_view col;
+    assert(matrix_view_col_slice(&parents[0], 1, &col) == MATRIX_OK);
+    data[4] = 42.0f;
+    expect_value(&col, 1, 0, 42.0f);
+}
+
+static void test_nested_slices(void)
+{
+    const float data[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    matrix_view parent;
+    matrix_view slice;
+    assert(matrix_view_init(&parent, data, 10, 2, 2, 2, 5, 2) == MATRIX_OK);
+    assert(matrix_view_row_slice(&parent, 1, &slice) == MATRIX_OK);
+    assert(slice.base == 7);
+    expect_value(&slice, 0, 0, 7);
+    expect_value(&slice, 0, 1, 9);
+    assert(matrix_view_col_slice(&slice, 1, &slice) == MATRIX_OK);
+    assert(slice.base == 9 && slice.rows == 1 && slice.cols == 1);
+    expect_value(&slice, 0, 0, 9);
+    assert(matrix_view_col_slice(&parent, 1, &slice) == MATRIX_OK);
+    assert(slice.base == 4);
+    expect_value(&slice, 0, 0, 4);
+    expect_value(&slice, 1, 0, 9);
+    assert(matrix_view_row_slice(&slice, 1, &slice) == MATRIX_OK);
+    expect_value(&slice, 0, 0, 9);
+
+    /* Unused strides may be large without causing an overflow. */
+    assert(matrix_view_init(&parent, data, 10, 9, 1, 1, SIZE_MAX, SIZE_MAX) == MATRIX_OK);
+    assert(matrix_view_row_slice(&parent, 0, &slice) == MATRIX_OK);
+    assert(matrix_view_col_slice(&slice, 0, &slice) == MATRIX_OK);
+    expect_value(&slice, 0, 0, 9);
+}
+
+static void test_slice_errors(void)
+{
+    const float data[] = {1, 2, 3, 4, 5, 6};
+    matrix_view parent;
+    assert(matrix_view_row_major(&parent, data, 6, 2, 3) == MATRIX_OK);
+    matrix_view out = parent;
+    const matrix_view original = out;
+    assert(matrix_view_row_slice(&parent, 2, &out) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_col_slice(&parent, 3, &out) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_row_slice(&parent, SIZE_MAX, &out) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_col_slice(&parent, SIZE_MAX, &out) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_row_slice(NULL, 0, &out) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_col_slice(NULL, 0, &out) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_row_slice(&parent, 0, NULL) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_col_slice(&parent, 0, NULL) == MATRIX_INVALID_ARGUMENT);
+    matrix_view invalid = parent;
+    invalid.row_stride = 0;
+    assert(matrix_view_row_slice(&invalid, 0, &out) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_col_slice(&invalid, 0, &out) == MATRIX_INVALID_ARGUMENT);
+    invalid = parent;
+    invalid.capacity = 1;
+    assert(matrix_view_row_slice(&invalid, 0, &out) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_col_slice(&invalid, 0, &out) == MATRIX_OUT_OF_BOUNDS);
+    invalid = parent;
+    invalid.row_stride = SIZE_MAX;
+    assert(matrix_view_row_slice(&invalid, 0, &out) == MATRIX_OVERFLOW);
+    assert(matrix_view_col_slice(&invalid, 0, &out) == MATRIX_OVERFLOW);
+    expect_metadata(&out, &original);
+    assert(matrix_view_row_slice(&out, 2, &out) == MATRIX_OUT_OF_BOUNDS);
+    expect_metadata(&out, &original);
+}
+
 int main(void)
 {
     test_layouts();
     test_general_view();
     test_errors();
+    test_slices();
+    test_nested_slices();
+    test_slice_errors();
     puts("PASS: matrix view tests");
     return 0;
 }

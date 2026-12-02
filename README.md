@@ -8,12 +8,13 @@ borrowed views, and the performance consequences of matrix traversal order.
 - Read-only matrix views over flat `float` arrays.
 - Row-major, column-major, and general positive-stride layouts.
 - Checked offset arithmetic and logical and physical bounds.
+- Zero-copy row and column slices with checked indexing.
 - A deterministic CLI demonstration and debug/release tests.
 
 The demo deliberately interprets one unchanged buffer in two different ways.
 It does not rearrange the data.
 
-Planned: row and column slices, reductions, transpose, reference matrix
+Planned: reductions, transpose, reference matrix
 multiplication, alternate loop order, and an optimized benchmark. These are
 not implemented yet. See [the design notes](docs/design.md).
 
@@ -38,6 +39,14 @@ strides make this a valid upper bound for all logical coordinates. Views borrow
 storage and do not allocate or free it. Callers must supply the actual length
 of a live array and keep it alive for all accesses. The API cannot detect a
 forged pointer, an incorrect capacity claim, or a dangling pointer.
+
+## Slices
+
+A row slice has shape `1 x cols` and base `base + row * row_stride`.
+A column slice has shape `rows x 1` and base `base + col * col_stride`.
+Both preserve the backing pointer, capacity, and strides, so the same checked
+accessor works for contiguous and noncontiguous slices. No elements are copied.
+The backing array must remain alive for every slice.
 
 ## License
 
