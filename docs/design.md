@@ -13,7 +13,7 @@ multiplication, and measurement of two loop orders at `-O2`.
   provides its actual capacity in elements. The view is borrowed and read-only
   through its API. Other aliases may still modify non-const storage.
 - Read-only overlapping logical elements are allowed. Negative strides and
-  empty views are not supported in this increment.
+  empty views are not supported.
 - All offset multiplications and additions are checked before evaluation.
 - The maximum reachable offset must be smaller than the capacity. The view
   metadata is validated again at access time. Pointer validity and lifetime
@@ -197,7 +197,7 @@ multiplication, and measurement of two loop orders at `-O2`.
   vectorization are hypotheses, not measured counters; the speedup may vary
   or reverse. No timing threshold is a test pass/fail requirement.
 
-## Planned increments
+## Implementation history
 
 1. Checked matrix-view foundation (complete).
 2. Row and column slices (complete).
@@ -205,7 +205,8 @@ multiplication, and measurement of two loop orders at `-O2`.
 4. Materialized transpose (complete).
 5. Reference matrix multiplication and numerical comparison policy (complete).
 6. Alternate loop order (complete).
-7. Repeatable optimized benchmark (complete; target-machine measurements pending).
-8. Integration, portability checks, CI, and final measured documentation.
+7. Repeatable optimized benchmark (complete; measurements recorded).
+8. Integration, portability checks, CI configuration, and final measured documentation.
 
-No target-machine performance results are claimed before actual measurement.
+See [benchmark results](benchmark-results.md) for the measured macOS session.
+The hosted CI result must be checked separately after the workflow runs.
