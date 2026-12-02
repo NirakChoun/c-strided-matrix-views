@@ -85,17 +85,57 @@ multiplication, and measurement of two loop orders at `-O2`.
   inputs, slices, repeated offsets, singleton shapes, special values, invalid
   metadata, insufficient capacity, and error output preservation.
 
+## Matrix multiplication contract
+
+- For A of shape M x K and B of shape K x N, compute C of shape M x N.
+  The inner dimensions must match. Output is contiguous row-major `double`
+  storage, at index `i * N + j`. The reference loop order is i-j-k, with
+  each dot product initialized to positive zero and k increasing.
+- Both inputs are borrowed read-only float views, including arbitrary positive
+  strides, slices, and repeated offsets. Inputs may share backing storage.
+  The caller owns the output, which must be writable and disjoint from both
+  input backing arrays and metadata. Overlap is not checked at runtime.
+- Check metadata, dimensions, output element and byte counts, capacity, and
+  all logical input values before writing. NaN or infinity returns
+  `MATRIX_NONFINITE`; incompatible dimensions return `MATRIX_INVALID_ARGUMENT`.
+  On reported errors, output is unchanged; surplus capacity is untouched.
+  Actual pointer validity and truthful capacities remain caller obligations.
+- Both loop orders will use double products and double accumulation, with no
+  narrowing to float and no fast-math. This keeps arithmetic precision and
+  output representation consistent when comparing memory access patterns.
+  Binary32 finite products have magnitude less than 2^256 and fit exactly in
+  binary64 (including subnormal float inputs). Under the supported default
+  round-to-nearest binary64 environment, the running sum cannot exceed
+  magnitude 2^310: at that boundary, a same-sign product is smaller than
+  half the spacing to the next larger magnitude. Monotonic rounding bounds
+  all intermediate sums, so no double overflow is possible. Compile-time
+  checks enforce the relevant radix, precision, exponent and evaluation
+  parameters; nontrapping IEEE-style arithmetic and rounding remain project
+  assumptions. Rounding and cancellation can still affect the answer.
+- Small integer/dyadic known-answer fixtures are compared exactly only when
+  all intermediate results are representable. A decimal fixture is checked
+  within 1e-7 of its decimal mathematical value (allowing input float rounding)
+  and 1e-12 of a separately evaluated long-double expression over the actual
+  float inputs. For future bounded, well-scaled nonexact comparison fixtures,
+  use abs(actual - reference) <= 1e-12 + 1e-12 * abs(reference), rejecting
+  nonfinite results. These are test-specific tolerances, not a universal
+  error bound; cancellation or much larger K requires a scale-aware bound.
+  Long double need not provide extra precision on all platforms (e.g. ARM64
+  macOS). Exact independently specified integer fixtures anchor correctness.
+- Work is O(M*K*N), plus O(M*K + K*N) validation. Auxiliary space is O(1)
+  beyond caller output; there is no allocation. The upcoming alternative
+  loop order will reuse validation and the same numerical contract.
+
 ## Planned increments
 
 1. Checked matrix-view foundation (complete).
 2. Row and column slices (complete).
 3. Const-correct numerical reductions (complete).
 4. Materialized transpose (complete).
-5. Reference matrix multiplication and numerical comparison policy.
+5. Reference matrix multiplication and numerical comparison policy (complete).
 6. Alternate loop order.
 7. Repeatable optimized benchmark.
 8. Integration, portability checks, CI, and final measured documentation.
 
-Matrix multiplication output aliasing, tolerances, and benchmark
-methodology will be finalized before their respective implementations. No
+Benchmark methodology will be finalized before implementation. No
 performance results are claimed before actual measurement.

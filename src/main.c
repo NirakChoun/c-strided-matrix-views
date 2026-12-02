@@ -81,6 +81,30 @@ static matrix_status print_transpose(const matrix_view *view)
     return print_matrix(&transposed);
 }
 
+/* Demonstrate a 2 x 3 by 3 x 2 product with a known answer. */
+static matrix_status print_matmul(const matrix_view *a)
+{
+    const float data[] = {1, 0, 0, 1, 1, 1};
+    matrix_view b;
+    matrix_status status = matrix_view_row_major(&b, data, 6, 3, 2);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    double result[4];
+    status = matrix_view_matmul_ijk(a, &b, result, 4);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    printf("Matrix multiplication i-j-k (%zu x %zu):\n", a->rows, b.cols);
+    for (size_t i = 0; i < a->rows; ++i) {
+        for (size_t j = 0; j < b.cols; ++j) {
+            printf("%s%.1f", j == 0 ? "" : " ", result[i * b.cols + j]);
+        }
+        putchar('\n');
+    }
+    return MATRIX_OK;
+}
+
 int main(int argc, char *argv[])
 {
     if (argc != 2 || strcmp(argv[1], "demo") != 0) {
@@ -131,6 +155,10 @@ int main(int argc, char *argv[])
     }
     if (print_transpose(&col_major) != MATRIX_OK) {
         fputs("Error: matrix transpose failed\n", stderr);
+        return EXIT_FAILURE;
+    }
+    if (print_matmul(&row_major) != MATRIX_OK) {
+        fputs("Error: matrix multiplication failed\n", stderr);
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

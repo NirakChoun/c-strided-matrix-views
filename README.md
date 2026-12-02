@@ -11,15 +11,15 @@ borrowed views, and the performance consequences of matrix traversal order.
 - Zero-copy row and column slices with checked indexing.
 - One-pass, const-correct sum, minimum, and maximum over logical views.
 - Checked materialized transpose into caller-owned row-major storage.
+- Reference i-j-k matrix multiplication with double-precision results.
 - A deterministic CLI demonstration and debug/release tests.
 
 The demo deliberately interprets one unchanged buffer in two different ways.
 The transpose demonstration separately writes the transposed values into a
 new buffer, leaving the source unchanged.
 
-Planned: reference matrix
-multiplication, alternate loop order, and an optimized benchmark. These are
-not implemented yet. See [the design notes](docs/design.md).
+Planned: alternate matrix multiplication loop order and an optimized
+benchmark. These are not implemented yet. See [the design notes](docs/design.md).
 
 ## Build and test
 
@@ -67,6 +67,15 @@ rectangular matrices, slices, and general positive strides. Dimensions,
 offsets, and output capacity are validated before any writes. No allocation
 is performed. The caller must ensure that source and destination do not
 alias; in-place transpose is not supported. See the design notes.
+
+## Matrix multiplication
+
+`matrix_view_matmul_ijk` multiplies compatible read-only float views into a
+caller-owned, contiguous row-major `double` array. The output shape is
+`a.rows x b.cols`. Dimensions, capacity, and finite input values are checked
+before writing. The input arrays and metadata must not overlap the output.
+Both planned loop orders use double accumulation for a fair comparison;
+see the design notes for numerical assumptions and test tolerances.
 
 ## License
 

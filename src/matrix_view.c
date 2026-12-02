@@ -224,3 +224,84 @@ matrix_status matrix_view_transpose(const matrix_view *view, float *out,
     }
     return MATRIX_OK;
 }
+
+/* The numerical contract uses binary32 inputs and binary64 accumulation. */
+static_assert(FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128 &&
+              FLT_MIN_EXP == -125 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 &&
+              DBL_MIN_EXP == -1021 && FLT_EVAL_METHOD == 0,
+              "matrix multiplication requires binary32/binary64 arithmetic");
+
+/* Caller has already validated the full view. */
+static bool view_is_finite(const matrix_view *view)
+{
+    for (size_t i = 0; i < view->rows; ++i) {
+        const size_t row_base = view->base + i * view->row_stride;
+        for (size_t j = 0; j < view->cols; ++j) {
+            if (!isfinite(view->data[row_base + j * view->col_stride])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static matrix_status validate_matmul(const matrix_view *a, const matrix_view *b,
+                                     const double *out, size_t out_capacity)
+{
+    if (out == NULL) {
+        return MATRIX_INVALID_ARGUMENT;
+    }
+    matrix_status status = validate_view(a);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    status = validate_view(b);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    if (a->cols != b->rows) {
+        return MATRIX_INVALID_ARGUMENT;
+    }
+    if (out_capacity > SIZE_MAX / sizeof *out ||
+        a->rows > SIZE_MAX / b->cols) {
+        return MATRIX_OVERFLOW;
+    }
+    const size_t count = a->rows * b->cols;
+    if (count > SIZE_MAX / sizeof *out) {
+        return MATRIX_OVERFLOW;
+    }
+    if (count > out_capacity) {
+        return MATRIX_OUT_OF_BOUNDS;
+    }
+    if (!view_is_finite(a) || !view_is_finite(b)) {
+        return MATRIX_NONFINITE;
+    }
+    return MATRIX_OK;
+}
+
+matrix_status matrix_view_matmul_ijk(const matrix_view *a, const matrix_view *b,
+                                     double *out, size_t out_capacity)
+{
+    const matrix_status status = validate_matmul(a, b, out, out_capacity);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+
+    /* All offsets are bounded by the validated metadata. Each binary32
+     * product fits in binary64; accumulation uses the same precision.
+     */
+    for (size_t i = 0; i < a->rows; ++i) {
+        const size_t a_row = a->base + i * a->row_stride;
+        for (size_t j = 0; j < b->cols; ++j) {
+            const size_t b_col = b->base + j * b->col_stride;
+            double sum = 0.0;
+            for (size_t k = 0; k < a->cols; ++k) {
+                const double lhs = (double)a->data[a_row + k * a->col_stride];
+                const double rhs = (double)b->data[b_col + k * b->row_stride];
+                sum += lhs * rhs;
+            }
+            out[i * b->cols + j] = sum;
+        }
+    }
+    return MATRIX_OK;
+}

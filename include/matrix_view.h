@@ -74,4 +74,14 @@ matrix_status matrix_view_reduce(const matrix_view *view, matrix_stats *out);
 matrix_status matrix_view_transpose(const matrix_view *view, float *out,
                                     size_t out_capacity);
 
+/* Compute A x B in i-j-k order into a row-major double array of shape
+ * a->rows x b->cols. Inputs must be finite; a->cols must equal b->rows.
+ * Capacity is in double elements. Output must be writable and disjoint
+ * from both backing arrays and view metadata (caller precondition).
+ * On a reported error, output is unchanged; surplus capacity is untouched.
+ * Input views may share storage. No allocation is performed.
+ */
+matrix_status matrix_view_matmul_ijk(const matrix_view *a, const matrix_view *b,
+                                     double *out, size_t out_capacity);
+
 #endif

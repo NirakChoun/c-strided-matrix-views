@@ -386,6 +386,167 @@ static void test_transpose_errors(void)
     expect_buffer(out, sentinel, 6);
 }
 
+static void expect_product(const double *actual, const double *expected, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        assert(actual[i] == expected[i]);
+    }
+}
+
+static void test_matmul_layouts(void)
+{
+    const float a_row[] = {1, 2, 3, 4, 5, 6};
+    const float a_col[] = {1, 4, 2, 5, 3, 6};
+    const float b_row[] = {1, 0, 0, 1, 1, 1};
+    const float b_col[] = {1, 0, 1, 0, 1, 1};
+    const double expected[] = {4, 5, 10, 11};
+    matrix_view a[2];
+    matrix_view b[2];
+    assert(matrix_view_row_major(&a[0], a_row, 6, 2, 3) == MATRIX_OK);
+    assert(matrix_view_col_major(&a[1], a_col, 6, 2, 3) == MATRIX_OK);
+    assert(matrix_view_row_major(&b[0], b_row, 6, 3, 2) == MATRIX_OK);
+    assert(matrix_view_col_major(&b[1], b_col, 6, 3, 2) == MATRIX_OK);
+    for (size_t i = 0; i < 2; ++i) {
+        for (size_t j = 0; j < 2; ++j) {
+            double out[] = {-1, -2, -3, -4, 99};
+            const matrix_view original_a = a[i];
+            const matrix_view original_b = b[j];
+            assert(matrix_view_matmul_ijk(&a[i], &b[j], out, 5) == MATRIX_OK);
+            expect_product(out, expected, 4);
+            assert(out[4] == 99);
+            expect_metadata(&a[i], &original_a);
+            expect_metadata(&b[j], &original_b);
+        }
+    }
+}
+
+static void test_matmul_strides(void)
+{
+    /* Nonfinite padding must not be visited, even during validation. */
+    const float a_data[] = {NAN, 1, NAN, -2, NAN, 3, NAN, 4};
+    const float b_data[] = {NAN, 2, NAN, 1, NAN, -1, NAN, 3};
+    matrix_view a;
+    matrix_view b;
+    double out[4];
+    assert(matrix_view_init(&a, a_data, 8, 1, 2, 2, 4, 2) == MATRIX_OK);
+    assert(matrix_view_init(&b, b_data, 8, 1, 2, 2, 4, 2) == MATRIX_OK);
+    const double expected[] = {4, -5, 2, 15};
+    assert(matrix_view_matmul_ijk(&a, &b, out, 4) == MATRIX_OK);
+    expect_product(out, expected, 4);
+
+    matrix_view row;
+    matrix_view col;
+    assert(matrix_view_row_slice(&a, 1, &row) == MATRIX_OK);
+    assert(matrix_view_col_slice(&b, 0, &col) == MATRIX_OK);
+    assert(matrix_view_matmul_ijk(&row, &col, out, 4) == MATRIX_OK);
+    assert(out[0] == 2);
+
+    /* Inputs can share storage and have repeated logical elements. */
+    const float shared[] = {1, 2, 3};
+    assert(matrix_view_init(&a, shared, 3, 0, 2, 2, 1, 1) == MATRIX_OK);
+    const double squared[] = {5, 8, 8, 13};
+    assert(matrix_view_matmul_ijk(&a, &a, out, 4) == MATRIX_OK);
+    expect_product(out, squared, 4);
+
+    assert(matrix_view_init(&a, shared, 3, 2, 1, 1, SIZE_MAX, SIZE_MAX) == MATRIX_OK);
+    assert(matrix_view_matmul_ijk(&a, &a, out, 4) == MATRIX_OK);
+    assert(out[0] == 9);
+}
+
+static void test_matmul_degenerate_shapes(void)
+{
+    const float col_data[] = {2, -3};
+    const float row_data[] = {4, 0, -1};
+    const float zero_data[] = {0, 0, 0};
+    matrix_view a;
+    matrix_view b;
+    double out[6];
+    assert(matrix_view_row_major(&a, col_data, 2, 2, 1) == MATRIX_OK);
+    assert(matrix_view_row_major(&b, row_data, 3, 1, 3) == MATRIX_OK);
+    const double expected[] = {8, 0, -2, -12, 0, 3};
+    assert(matrix_view_matmul_ijk(&a, &b, out, 6) == MATRIX_OK);
+    expect_product(out, expected, 6);
+    assert(matrix_view_row_major(&b, zero_data, 3, 1, 3) == MATRIX_OK);
+    const double zeros[6] = {0};
+    assert(matrix_view_matmul_ijk(&a, &b, out, 6) == MATRIX_OK);
+    expect_product(out, zeros, 6);
+}
+
+static void test_matmul_numerics(void)
+{
+    matrix_view a;
+    matrix_view b;
+    double out[1];
+    const float large[] = {FLT_MAX, FLT_MAX};
+    assert(matrix_view_row_major(&a, large, 2, 1, 2) == MATRIX_OK);
+    assert(matrix_view_row_major(&b, large, 2, 2, 1) == MATRIX_OK);
+    assert(matrix_view_matmul_ijk(&a, &b, out, 1) == MATRIX_OK);
+    assert(out[0] == 2.0 * (double)FLT_MAX * (double)FLT_MAX);
+
+    const float cancellation[] = {16777216.0f, 1.0f, -16777216.0f};
+    const float ones[] = {1, 1, 1};
+    assert(matrix_view_row_major(&a, cancellation, 3, 1, 3) == MATRIX_OK);
+    assert(matrix_view_row_major(&b, ones, 3, 3, 1) == MATRIX_OK);
+    assert(matrix_view_matmul_ijk(&a, &b, out, 1) == MATRIX_OK);
+    assert(out[0] == 1.0);
+
+    const float fraction_a[] = {0.1f, 0.2f, 0.3f};
+    const float fraction_b[] = {0.4f, 0.5f, 0.6f};
+    assert(matrix_view_row_major(&a, fraction_a, 3, 1, 3) == MATRIX_OK);
+    assert(matrix_view_row_major(&b, fraction_b, 3, 3, 1) == MATRIX_OK);
+    assert(matrix_view_matmul_ijk(&a, &b, out, 1) == MATRIX_OK);
+    /* Decimal inputs are rounded to float before multiplication. */
+    assert(fabs(out[0] - 0.32) <= 1e-7);
+    const long double reference = (long double)fraction_a[0] * fraction_b[0] +
+                                  (long double)fraction_a[1] * fraction_b[1] +
+                                  (long double)fraction_a[2] * fraction_b[2];
+    assert(fabs(out[0] - (double)reference) <= 1e-12);
+}
+
+static void test_matmul_errors(void)
+{
+    const float data[] = {1, 2, 3, 4, 5, 6};
+    matrix_view a;
+    matrix_view b;
+    assert(matrix_view_row_major(&a, data, 6, 2, 3) == MATRIX_OK);
+    assert(matrix_view_row_major(&b, data, 6, 3, 2) == MATRIX_OK);
+    const double sentinel[] = {-1, -2, -3, -4};
+    double out[] = {-1, -2, -3, -4};
+    assert(matrix_view_matmul_ijk(NULL, &b, out, 4) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_matmul_ijk(&a, NULL, out, 4) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_matmul_ijk(&a, &b, NULL, 4) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_matmul_ijk(&a, &a, out, 4) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_matmul_ijk(&a, &b, out, 0) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_matmul_ijk(&a, &b, out, 3) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_matmul_ijk(&a, &b, out, SIZE_MAX) == MATRIX_OVERFLOW);
+    matrix_view invalid = a;
+    invalid.row_stride = 0;
+    assert(matrix_view_matmul_ijk(&invalid, &b, out, 4) == MATRIX_INVALID_ARGUMENT);
+    invalid = b;
+    invalid.capacity = 1;
+    assert(matrix_view_matmul_ijk(&a, &invalid, out, 4) == MATRIX_OUT_OF_BOUNDS);
+    invalid = a;
+    invalid.row_stride = SIZE_MAX;
+    assert(matrix_view_matmul_ijk(&invalid, &b, out, 4) == MATRIX_OVERFLOW);
+    expect_product(out, sentinel, 4);
+
+    const float bad[][6] = {
+        {1, 2, 3, 4, 5, NAN},
+        {INFINITY, 2, 3, 4, 5, 6},
+        {1, 2, 3, -INFINITY, 5, 6}
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        matrix_view bad_a;
+        matrix_view bad_b;
+        assert(matrix_view_row_major(&bad_a, bad[i], 6, 2, 3) == MATRIX_OK);
+        assert(matrix_view_row_major(&bad_b, bad[i], 6, 3, 2) == MATRIX_OK);
+        assert(matrix_view_matmul_ijk(&bad_a, &b, out, 4) == MATRIX_NONFINITE);
+        expect_product(out, sentinel, 4);
+        assert(matrix_view_matmul_ijk(&a, &bad_b, out, 4) == MATRIX_NONFINITE);
+        expect_product(out, sentinel, 4);
+    }
+}
+
 int main(void)
 {
     test_layouts();
@@ -401,6 +562,11 @@ int main(void)
     test_transpose_strides();
     test_transpose_special_values();
     test_transpose_errors();
+    test_matmul_layouts();
+    test_matmul_strides();
+    test_matmul_degenerate_shapes();
+    test_matmul_numerics();
+    test_matmul_errors();
     puts("PASS: matrix view tests");
     return 0;
 }
