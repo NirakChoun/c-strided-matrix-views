@@ -10,12 +10,14 @@ borrowed views, and the performance consequences of matrix traversal order.
 - Checked offset arithmetic and logical and physical bounds.
 - Zero-copy row and column slices with checked indexing.
 - One-pass, const-correct sum, minimum, and maximum over logical views.
+- Checked materialized transpose into caller-owned row-major storage.
 - A deterministic CLI demonstration and debug/release tests.
 
 The demo deliberately interprets one unchanged buffer in two different ways.
-It does not rearrange the data.
+The transpose demonstration separately writes the transposed values into a
+new buffer, leaving the source unchanged.
 
-Planned: transpose, reference matrix
+Planned: reference matrix
 multiplication, alternate loop order, and an optimized benchmark. These are
 not implemented yet. See [the design notes](docs/design.md).
 
@@ -56,6 +58,15 @@ The backing array must remain alive for every slice.
 noncontiguous views, rejects NaN and infinity, and leaves the result unchanged
 on error. Floating-point addition still rounds. See the design notes for the
 numerical assumptions and tie policy.
+
+## Transpose
+
+`matrix_view_transpose` writes a contiguous row-major result of shape
+`cols x rows` into a caller-provided, nonoverlapping `float` array. It supports
+rectangular matrices, slices, and general positive strides. Dimensions,
+offsets, and output capacity are validated before any writes. No allocation
+is performed. The caller must ensure that source and destination do not
+alias; in-place transpose is not supported. See the design notes.
 
 ## License
 

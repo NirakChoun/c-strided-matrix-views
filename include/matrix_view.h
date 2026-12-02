@@ -64,4 +64,14 @@ typedef struct {
  */
 matrix_status matrix_view_reduce(const matrix_view *view, matrix_stats *out);
 
+/* Materialize the transpose in a contiguous row-major output array with
+ * shape cols x rows. Capacity is measured in float elements. The caller
+ * must supply valid writable storage disjoint from the source backing array
+ * and view metadata; overlap is not checked and in-place transpose is not
+ * supported. On a reported error, the output is unchanged. Extra capacity
+ * is left untouched. This copies values without numerical arithmetic.
+ */
+matrix_status matrix_view_transpose(const matrix_view *view, float *out,
+                                    size_t out_capacity);
+
 #endif

@@ -17,6 +17,10 @@ Column 1 (2 x 1):
 2.0
 5.0
 Sum: 7.0, min: 2.0, max: 5.0
+Transpose (3 x 2):
+1.0 4.0
+2.0 5.0
+3.0 6.0
 Column-major view (2 x 3):
 1.0 3.0 5.0
 2.0 4.0 6.0
@@ -28,6 +32,10 @@ Column 1 (2 x 1):
 3.0
 4.0
 Sum: 7.0, min: 3.0, max: 4.0
+Transpose (3 x 2):
+1.0 2.0
+3.0 4.0
+5.0 6.0
 OUTPUT
 "$exe" demo > "$tmp/out" 2> "$tmp/err"
 cmp "$tmp/expected" "$tmp/out"

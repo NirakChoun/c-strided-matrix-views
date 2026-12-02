@@ -62,6 +62,25 @@ static matrix_status print_slices(const matrix_view *view)
     return print_stats(&col);
 }
 
+/* Both demonstration matrices have six logical elements. */
+static matrix_status print_transpose(const matrix_view *view)
+{
+    float data[6];
+    const size_t count = sizeof data / sizeof data[0];
+    matrix_status status = matrix_view_transpose(view, data, count);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    matrix_view transposed;
+    status = matrix_view_row_major(&transposed, data, count,
+                                   view->cols, view->rows);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    printf("Transpose (%zu x %zu):\n", transposed.rows, transposed.cols);
+    return print_matrix(&transposed);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc != 2 || strcmp(argv[1], "demo") != 0) {
@@ -93,6 +112,10 @@ int main(int argc, char *argv[])
         fputs("Error: slice demonstration failed\n", stderr);
         return EXIT_FAILURE;
     }
+    if (print_transpose(&row_major) != MATRIX_OK) {
+        fputs("Error: matrix transpose failed\n", stderr);
+        return EXIT_FAILURE;
+    }
     puts("Column-major view (2 x 3):");
     if (print_matrix(&col_major) != MATRIX_OK) {
         fputs("Error: matrix access failed\n", stderr);
@@ -104,6 +127,10 @@ int main(int argc, char *argv[])
     }
     if (print_slices(&col_major) != MATRIX_OK) {
         fputs("Error: slice demonstration failed\n", stderr);
+        return EXIT_FAILURE;
+    }
+    if (print_transpose(&col_major) != MATRIX_OK) {
+        fputs("Error: matrix transpose failed\n", stderr);
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

@@ -189,3 +189,38 @@ matrix_status matrix_view_reduce(const matrix_view *view, matrix_stats *out)
     *out = result;
     return MATRIX_OK;
 }
+
+matrix_status matrix_view_transpose(const matrix_view *view, float *out,
+                                    size_t out_capacity)
+{
+    if (out == NULL) {
+        return MATRIX_INVALID_ARGUMENT;
+    }
+    const matrix_status status = validate_view(view);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    if (out_capacity > SIZE_MAX / sizeof *out ||
+        view->rows > SIZE_MAX / view->cols) {
+        return MATRIX_OVERFLOW;
+    }
+    const size_t count = view->rows * view->cols;
+    if (count > SIZE_MAX / sizeof *out) {
+        return MATRIX_OVERFLOW;
+    }
+    if (count > out_capacity) {
+        return MATRIX_OUT_OF_BOUNDS;
+    }
+
+    /* Source offsets were bounded by validate_view. The checked count
+     * bounds every destination offset j * rows + i below count.
+     */
+    for (size_t i = 0; i < view->rows; ++i) {
+        const size_t row_base = view->base + i * view->row_stride;
+        for (size_t j = 0; j < view->cols; ++j) {
+            out[j * view->rows + i] =
+                view->data[row_base + j * view->col_stride];
+        }
+    }
+    return MATRIX_OK;
+}

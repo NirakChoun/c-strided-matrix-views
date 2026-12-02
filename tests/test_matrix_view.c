@@ -287,6 +287,105 @@ static void test_reduction_errors(void)
     expect_stats(&view, 3, 1, 2);
 }
 
+static void expect_buffer(const float *actual, const float *expected, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        assert(actual[i] == expected[i]);
+    }
+}
+
+static void test_transpose_layouts(void)
+{
+    const float data[] = {1, 2, 3, 4, 5, 6};
+    const float expected_row[] = {1, 4, 2, 5, 3, 6};
+    const float expected_col[] = {1, 2, 3, 4, 5, 6};
+    matrix_view source;
+    matrix_view transposed;
+    float out[] = {-1, -1, -1, -1, -1, -1, 99};
+    float restored[6];
+    assert(matrix_view_row_major(&source, data, 6, 2, 3) == MATRIX_OK);
+    const matrix_view original = source;
+    assert(matrix_view_transpose(&source, out, 7) == MATRIX_OK);
+    expect_buffer(out, expected_row, 6);
+    assert(out[6] == 99);
+    expect_metadata(&source, &original);
+    assert(matrix_view_row_major(&transposed, out, 7, 3, 2) == MATRIX_OK);
+    assert(matrix_view_transpose(&transposed, restored, 6) == MATRIX_OK);
+    expect_buffer(restored, data, 6);
+    assert(matrix_view_col_major(&source, data, 6, 2, 3) == MATRIX_OK);
+    assert(matrix_view_transpose(&source, out, 7) == MATRIX_OK);
+    expect_buffer(out, expected_col, 6);
+    assert(out[6] == 99);
+    assert(matrix_view_row_major(&transposed, out, 7, 3, 2) == MATRIX_OK);
+    assert(matrix_view_transpose(&transposed, restored, 6) == MATRIX_OK);
+    const float logical_col[] = {1, 3, 5, 2, 4, 6};
+    expect_buffer(restored, logical_col, 6);
+}
+
+static void test_transpose_strides(void)
+{
+    const float data[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    const float expected[] = {2, 7, 4, 9};
+    matrix_view view;
+    matrix_view slice;
+    float out[4];
+    assert(matrix_view_init(&view, data, 10, 2, 2, 2, 5, 2) == MATRIX_OK);
+    assert(matrix_view_transpose(&view, out, 4) == MATRIX_OK);
+    expect_buffer(out, expected, 4);
+    assert(matrix_view_row_slice(&view, 1, &slice) == MATRIX_OK);
+    assert(matrix_view_transpose(&slice, out, 4) == MATRIX_OK);
+    const float row[] = {7, 9};
+    expect_buffer(out, row, 2);
+    assert(matrix_view_col_slice(&view, 0, &slice) == MATRIX_OK);
+    assert(matrix_view_transpose(&slice, out, 4) == MATRIX_OK);
+    const float col[] = {2, 7};
+    expect_buffer(out, col, 2);
+    assert(matrix_view_init(&view, data, 10, 0, 2, 2, 1, 1) == MATRIX_OK);
+    assert(matrix_view_transpose(&view, out, 4) == MATRIX_OK);
+    const float repeated[] = {0, 1, 1, 2};
+    expect_buffer(out, repeated, 4);
+    assert(matrix_view_init(&view, data, 10, 9, 1, 1, SIZE_MAX, SIZE_MAX) == MATRIX_OK);
+    assert(matrix_view_transpose(&view, out, 4) == MATRIX_OK);
+    assert(out[0] == 9);
+}
+
+static void test_transpose_special_values(void)
+{
+    const float data[] = {-0.0f, NAN, INFINITY, -INFINITY};
+    matrix_view view;
+    float out[4];
+    assert(matrix_view_row_major(&view, data, 4, 2, 2) == MATRIX_OK);
+    assert(matrix_view_transpose(&view, out, 4) == MATRIX_OK);
+    assert(out[0] == 0.0f && signbit(out[0]));
+    assert(isinf(out[1]) && !signbit(out[1]));
+    assert(isnan(out[2]));
+    assert(isinf(out[3]) && signbit(out[3]));
+}
+
+static void test_transpose_errors(void)
+{
+    const float data[] = {1, 2, 3, 4, 5, 6};
+    const float sentinel[] = {-1, -2, -3, -4, -5, -6};
+    float out[] = {-1, -2, -3, -4, -5, -6};
+    matrix_view view;
+    assert(matrix_view_row_major(&view, data, 6, 2, 3) == MATRIX_OK);
+    assert(matrix_view_transpose(NULL, out, 6) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_transpose(&view, NULL, 6) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_transpose(&view, out, 0) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_transpose(&view, out, 5) == MATRIX_OUT_OF_BOUNDS);
+    assert(matrix_view_transpose(&view, out, SIZE_MAX) == MATRIX_OVERFLOW);
+    matrix_view invalid = view;
+    invalid.rows = 0;
+    assert(matrix_view_transpose(&invalid, out, 6) == MATRIX_INVALID_ARGUMENT);
+    invalid = view;
+    invalid.capacity = 1;
+    assert(matrix_view_transpose(&invalid, out, 6) == MATRIX_OUT_OF_BOUNDS);
+    invalid = view;
+    invalid.row_stride = SIZE_MAX;
+    assert(matrix_view_transpose(&invalid, out, 6) == MATRIX_OVERFLOW);
+    expect_buffer(out, sentinel, 6);
+}
+
 int main(void)
 {
     test_layouts();
@@ -298,6 +397,10 @@ int main(void)
     test_reductions();
     test_reduction_numerics();
     test_reduction_errors();
+    test_transpose_layouts();
+    test_transpose_strides();
+    test_transpose_special_values();
+    test_transpose_errors();
     puts("PASS: matrix view tests");
     return 0;
 }

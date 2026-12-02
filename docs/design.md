@@ -61,12 +61,36 @@ multiplication, and measurement of two loop orders at `-O2`.
   double precision, fractional tolerance, extrema ties, slices, overlapping
   logical elements, invalid metadata, and nonfinite inputs.
 
+## Transpose contract
+
+- `matrix_view_transpose` materializes the logical transpose in a contiguous
+  row-major output array of shape `cols x rows`. Source coordinate `(i, j)`
+  is copied to destination element offset `j * rows + i`.
+- The source is read-only and may use any supported strides, including slices
+  and repeated offsets. The caller owns the output array and supplies its
+  writable capacity in elements. Output storage must be disjoint from the
+  source backing array and metadata. This is a caller precondition, not a
+  runtime alias check; no in-place transpose is supported.
+- Validate the source, check the output capacity and logical element/byte
+  count for overflow, then copy. The validated counts bound all destination
+  offsets. Any reported error leaves the output unchanged, and surplus output
+  capacity is untouched. Pointer validity and truthful capacities remain
+  caller obligations.
+- Transpose copies values without arithmetic. Unlike reductions, it accepts
+  nonfinite values; NaN payload bit preservation is not promised. Signed zero
+  and infinity signs are preserved under the supported numerical assumptions.
+- Time is proportional to the number of logical elements; auxiliary space
+  beyond the caller's destination is constant. No allocation is performed.
+- Tests cover row/column-major rectangular inputs, transpose twice, strided
+  inputs, slices, repeated offsets, singleton shapes, special values, invalid
+  metadata, insufficient capacity, and error output preservation.
+
 ## Planned increments
 
 1. Checked matrix-view foundation (complete).
 2. Row and column slices (complete).
 3. Const-correct numerical reductions (complete).
-4. Materialized transpose.
+4. Materialized transpose (complete).
 5. Reference matrix multiplication and numerical comparison policy.
 6. Alternate loop order.
 7. Repeatable optimized benchmark.
