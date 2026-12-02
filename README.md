@@ -1,210 +1,158 @@
 # Strided Matrix Views in C
 
-A C23 systems-programming project exploring multidimensional data layout,
-borrowed views, and the performance consequences of matrix traversal order.
-Flat-buffer views model the shape/stride metadata used in numerical libraries
-and compiler runtimes without requiring copies or a tensor framework.
+[![CI](https://github.com/NirakChoun/c-strided-matrix-views/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NirakChoun/c-strided-matrix-views/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Functionality
+A small C23 library for looking at a flat `float` array as a 2-D matrix through **shape and stride metadata**, without copying data. It's the same idea numerical libraries and compiler runtimes use for tensors, built from scratch to understand it.
 
-- Read-only matrix views over flat `float` arrays.
-- Row-major, column-major, and general positive-stride layouts.
-- Checked offset arithmetic and logical and physical bounds.
-- Zero-copy row and column slices with checked indexing.
-- One-pass, const-correct sum, minimum, and maximum over logical views.
-- Checked materialized transpose into caller-owned row-major storage.
-- Reference i-j-k and alternative i-k-j matrix multiplication with
-  double-precision results.
-- A repeatable benchmark with raw samples, median, range, GFLOP/s and speedup.
-- A deterministic CLI demonstration and debug/release tests.
+I built it to practice C memory reasoning (offsets, bounds, overflow, ownership) and to measure how loop order changes matrix-multiply performance. On my Mac, changing only the loop order made it **6.4x to 9.6x faster**.
 
-The demo deliberately interprets one unchanged buffer in two different ways.
-The transpose demonstration separately writes the transposed values into a
-new buffer, leaving the source unchanged.
+```console
+$ ./build/release/matrix_demo demo
+Row-major view (2 x 3):
+1.0 2.0 3.0
+4.0 5.0 6.0
+Sum: 21.0, min: 1.0, max: 6.0
+...
+Column-major view (2 x 3):
+1.0 3.0 5.0
+2.0 4.0 6.0
+...
+```
 
-See [the design notes](docs/design.md) for the API contracts and methodology.
+## Features
 
-## Build and test
+- Read-only views over a flat `float` array: row-major, column-major, or any positive strides
+- Checked indexing: every offset is checked for overflow and bounds before access
+- Zero-copy row and column slices
+- One-pass sum, min and max, with NaN/infinity rejected
+- Transpose into caller-provided storage
+- Matrix multiply in two loop orders (i-j-k and i-k-j) with `double` accumulation
+- A reproducible benchmark that reports raw samples, median, GFLOP/s and speedup
+- No allocation in the library: views borrow memory and never own it
 
-On macOS with Homebrew LLVM 22:
+## Getting started
+
+### Requirements
+
+- Clang with C23 support (or GCC 13+, using `CSTD=c2x`)
+- GNU Make and a POSIX shell (macOS or Linux; the benchmark uses `CLOCK_MONOTONIC`)
+- Sanitizer runtime libraries for debug builds
+
+### Build and test
 
 ```sh
-make clean && make -j4 CC="$(brew --prefix llvm@22)/bin/clang" CFLAGS=-Werror test
-./build/release/matrix_demo demo
+git clone https://github.com/NirakChoun/c-strided-matrix-views.git
+cd c-strided-matrix-views
+make test
 ```
 
-For compilers accepting the draft spelling rather than `c23`, set `CSTD=c2x`.
-Use a clean build when switching compilers or flags. Debug builds use ASan and
-UBSan; release builds use `-O2`. Unit-test assertions remain enabled in both.
-
-## Layout and safety
-
-The offset is `base + row * row_stride + col * col_stride`, in elements.
-The API checks the largest reachable offset before accepting a view. Positive
-strides make this a valid upper bound for all logical coordinates. Views borrow
-storage and do not allocate or free it. Callers must supply the actual length
-of a live array and keep it alive for all accesses. The API cannot detect a
-forged pointer, an incorrect capacity claim, or a dangling pointer.
-
-For the same flat buffer `[1, 2, 3, 4, 5, 6]` and shape 2 x 3:
-
-```text
-Physical offsets:   0  1  2  3  4  5
-Physical values:    1  2  3  4  5  6
-
-Row-major (strides 3,1)  Column-major (strides 1,2)
-1 2 3                   1 3 5
-4 5 6                   2 4 6
-```
-
-For row-major coordinate (0,1), `offset = 0 + 0*3 + 1*1 = 1`.
-For column-major coordinate (0,1), `offset = 0 + 0*1 + 1*2 = 2`.
-The values are 2 and 3, respectively. Neither constructor moves data.
-
-## Slices
-
-A row slice has shape `1 x cols` and base `base + row * row_stride`.
-A column slice has shape `rows x 1` and base `base + col * col_stride`.
-Both preserve the backing pointer, capacity, and strides, so the same checked
-accessor works for contiguous and noncontiguous slices. No elements are copied.
-The backing array must remain alive for every slice. For the row-major
-example, row 1 is `[4,5,6]` (base 3, traversal stride 1), and column 1
-is `[2,5]` (base 1, traversal stride 3). Const-qualified access prevents
-writes through the view, not through other valid writable aliases.
-
-## Reductions
-
-`matrix_view_reduce` returns a `matrix_stats` result in one traversal, using
-`double` for the sum and `float` for the extrema. It works on slices and
-noncontiguous views, rejects NaN and infinity, and leaves the result unchanged
-on error. Floating-point addition still rounds. See the design notes for the
-numerical assumptions and tie policy.
-
-## Transpose
-
-`matrix_view_transpose` writes a contiguous row-major result of shape
-`cols x rows` into a caller-provided, nonoverlapping `float` array. It supports
-rectangular matrices, slices, and general positive strides. Dimensions,
-offsets, and output capacity are validated before any writes. No allocation
-is performed. The caller must ensure that source and destination do not
-alias; in-place transpose is not supported. See the design notes.
-
-## Matrix multiplication
-
-For A of shape M x K and B of shape K x N, the result has shape M x N;
-`C[i,j] = sum(A[i,k] * B[k,j], k=0..K-1)`. Both algorithms have
-`O(M*K*N)` arithmetic work and `O(1)` auxiliary space beyond the output.
-The reference traverses columns of row-major B in the inner loop; the
-alternative traverses its rows. For a 3 x 3 B, the offsets accessed while
-computing the first row of C are:
-
-```text
-i-j-k: 0 3 6 | 1 4 7 | 2 5 8
-i-k-j: 0 1 2 | 3 4 5 | 6 7 8
-```
-
-`matrix_view_matmul_ijk` and `matrix_view_matmul_ikj` multiply compatible
-read-only float views into a caller-owned, contiguous row-major `double`
-array. The output shape is `a.rows x b.cols`. Dimensions, capacity, and finite input values are checked
-before writing. The input arrays and metadata must not overlap the output.
-Both loop orders use double accumulation and the same validation. The i-k-j
-version initializes each output row and updates it while traversing a row of B.
-For row-major B, this gives unit-stride access to B and C in the inner loop.
-The observed speedup is documented below; its causes remain hypotheses.
-Both algorithms run through the same known-answer and error tests plus
-agreement checks; see the design notes for numerical assumptions and test tolerances.
-
-## Benchmark
-
-Build and test as above, then use the unsanitized release executable:
+`make test` builds a debug version (AddressSanitizer + UBSan) and a release version (`-O2`), and runs all tests against both.
 
 ```sh
-./build/release/matrix_demo bench 128 128 128 6
-./build/release/matrix_demo bench 256 256 256 6
+# macOS (Homebrew LLVM)
+make CC="$(brew --prefix llvm)/bin/clang" CFLAGS=-Werror test
+
+# Ubuntu 24.04
+make CC=clang-18 CSTD=c2x CFLAGS=-Werror test
+```
+
+Run `make clean` after changing the compiler or flags.
+
+## Usage
+
+```text
+matrix_demo demo                    # walk through views, slices, stats, transpose, multiply
+matrix_demo bench M K N trials      # benchmark both loop orders (dims 1..1024, trials 2..30)
+```
+
+## How views work
+
+A view is a pointer plus metadata: `base`, `rows`, `cols`, `row_stride`, `col_stride`. Element `(row, col)` lives at:
+
+```text
+offset = base + row * row_stride + col * col_stride     (in elements)
+```
+
+The same six numbers read two different ways, with no data moved:
+
+```text
+Buffer:   [1, 2, 3, 4, 5, 6]
+
+Row-major (strides 3,1)    Column-major (strides 1,2)
+1 2 3                      1 3 5
+4 5 6                      2 4 6
+```
+
+For `(0,1)`, row-major gives offset `0*3 + 1*1 = 1` (value 2); column-major gives `0*1 + 1*2 = 2` (value 3).
+
+A **slice** just moves `base` and shrinks the shape. Row 1 of the row-major view is `[4, 5, 6]` (base 3, stride 1); column 1 is `[2, 5]` (base 1, stride 3). Slices of slices work the same way.
+
+**Safety.** When a view is created, the library checks that its largest reachable offset fits inside the array, with overflow-checked arithmetic. With positive strides, that one check covers every element. What it can't catch: a wrong capacity, a dangling pointer, or a buffer freed while a view still uses it. Those stay the caller's responsibility.
+
+## Matrix multiplication and the benchmark
+
+Both versions compute `C = A x B` with `double` accumulation in the same order of `k`, and the benchmark checks that their results match exactly. The only difference is loop order:
+
+```text
+Offsets read from a 3x3 row-major B while computing the first row of C:
+i-j-k:  0 3 6 | 1 4 7 | 2 5 8      (inner loop walks down a column: stride N)
+i-k-j:  0 1 2 | 3 4 5 | 6 7 8      (inner loop walks along a row: stride 1)
+```
+
+Run the benchmark on the release build:
+
+```sh
 ./build/release/matrix_demo bench 512 512 512 6
-./build/release/matrix_demo bench 1024 1024 1024 6
 ```
 
-Arguments are `M K N trials`: dimensions 1..1024, trials 2..30. Use even
-trial counts for equal numbers of first/second runs. The benchmark compares
-row-major inputs with deterministic dyadic values, two warmups per algorithm,
-and alternating timed order. Every pair is checked element by element. All
-reported times include public API validation and output initialization where
-applicable; allocation, input generation, checks and reporting are outside
-the timed intervals. `GFLOP/s` uses the conventional `2*M*K*N` operation count.
-Timing values depend on hardware, compiler, workload and system conditions.
-The small debug benchmark in the CLI tests checks functionality only.
+It uses fixed-seed inputs chosen so every result is exact in `double`, two warmups per version, alternating timed runs, and an element-by-element check of every result pair.
 
-Capture the actual environment and output before interpreting results:
+### Results
 
-```sh
-uname -sm
-sw_vers
-sysctl -n hw.model hw.memsize
-"$(brew --prefix llvm@22)/bin/clang" --version
-```
+Apple Silicon (Mac14,9, 16 GB), macOS 26.5.2, Homebrew Clang 22.1.8, `-O2`, six timed runs per size, one session:
 
-Record power/thermal conditions, background load and compiler flags along
-with results. Run with no competing heavy jobs, preferably on AC power.
-
-### Measured results
-
-Apple Silicon (Mac14,9, 16 GiB, macOS 26.5.2), Homebrew Clang 22.1.8,
-C23, `-O2`, six timed trials and two warmups per algorithm:
-
-| Square size | i-j-k median (ms) | i-k-j median (ms) | Speedup |
+| Size (M=K=N) | i-j-k median (ms) | i-k-j median (ms) | Speedup |
 |---:|---:|---:|---:|
-| 128 | 1.6125 | 0.2520 | 6.40x |
-| 256 | 15.7500 | 1.9815 | 7.95x |
-| 512 | 144.7150 | 15.8855 | 9.11x |
-| 1024 | 1222.9460 | 127.5685 | 9.59x |
+| 128 | 1.61 | 0.25 | 6.40x |
+| 256 | 15.75 | 1.98 | 7.95x |
+| 512 | 144.72 | 15.89 | 9.11x |
+| 1024 | 1222.95 | 127.57 | 9.59x |
 
-All four runs reported exact numerical agreement. The largest tested size
-showed a 9.59x median speedup. The full [benchmark record](docs/benchmark-results.md)
-includes raw samples, throughput, environment, variability and limitations.
-These results are specific to this session, implementation and workload.
+The i-k-j version held about 16.6–16.9 GFLOP/s at every size, while i-j-k dropped from 2.6 to 1.8 GFLOP/s as the matrices grew. My working explanation is better spatial locality and compiler vectorization in the unit-stride inner loop, but I haven't confirmed it with cache counters or assembly, so treat it as a hypothesis. These numbers apply to this machine and session only.
 
-## Verification and portability
+Full raw samples, environment details and analysis are in [docs/benchmark-results.md](docs/benchmark-results.md).
 
-Unit tests cover bounds/overflow, layouts, slices, reductions, transpose,
-known-answer multiplication, special values, and loop-order agreement.
-CLI tests check exact deterministic output, invalid argument errors, and a
-small benchmark with an independently calculated checksum. Both debug
-(ASan/UBSan) and optimized builds passed on the recorded macOS toolchain.
-GitHub Actions is configured to run both configurations on Ubuntu 24.04
-with Clang 18 in C2x mode; consult the [Actions tab](https://github.com/NirakChoun/c-strided-matrix-views/actions) for actual
-run status. Equivalent Linux command:
-
-```sh
-make -j2 CC=clang-18 CSTD=c2x CFLAGS=-Werror test
-```
-
-The numerical code assumes binary32 float and binary64 double, default
-round-to-nearest, nontrapping arithmetic, and no fast-math. The benchmark
-uses POSIX `CLOCK_MONOTONIC` (macOS/Linux), not a pure ISO C timing API.
-A sanitizer-clean run does not prove absence of undefined behavior.
-Allocation and clock failure paths are handled but not fault-injection tested.
-
-## Repository layout
+## Project structure
 
 ```text
-.github/workflows/ci.yml    continuous integration
-include/matrix_view.h      public API and ownership contracts
-src/matrix_view.c          view and numerical operations
-src/main.c                 CLI demonstration and dispatch
-src/benchmark.c            benchmark implementation
-src/benchmark.h            internal benchmark interface
-tests/test_matrix_view.c   unit and numerical regression tests
-tests/test_cli.sh          CLI integration tests
-docs/design.md             design, invariants and numerical policy
-docs/benchmark-results.md  measured data and interpretation
-Makefile                   debug/release build and test rules
-compile_flags.txt          clangd configuration
+include/matrix_view.h   Public API with ownership and error contracts
+src/matrix_view.c       Views, slices, reductions, transpose, multiply
+src/benchmark.c         Benchmark (internal)
+src/main.c              Demo CLI
+tests/                  Unit tests and CLI tests
+docs/                   Design notes and benchmark record
 ```
 
-This is an educational, single-threaded implementation, not a replacement
-for optimized BLAS libraries.
+## Testing
+
+- **Unit tests** cover bounds and overflow, layouts, nested slices, reductions, transpose, multiply known answers, special values and loop-order agreement
+- **CLI tests** compare the full demo output exactly, check argument errors, and run a small benchmark against independently computed checksums
+- **CI** runs debug and release on Ubuntu 24.04 with Clang 18 and `-Werror`
+
+Measured with gcov (GCC 13), the unit and CLI tests cover 100% of lines in `src/matrix_view.c`. The untested paths elsewhere are error handlers in the benchmark and demo (allocation, clock and internal failures).
+
+## Limitations
+
+- Read-only `float` views with positive strides; no negative strides or in-place transpose
+- Single-threaded and unblocked; not a replacement for BLAS
+- Assumes IEEE binary32/binary64 arithmetic (checked at compile time) and no fast-math
+- One benchmark session on one machine; causes of the speedup not yet isolated
+
+## Design details
+
+See [docs/design.md](docs/design.md) for API contracts, invariants, numerical policy and benchmark methodology.
 
 ## License
 
-No license has been selected yet.
+[MIT](LICENSE)
