@@ -1,5 +1,7 @@
 #include "matrix_view.h"
 
+#include <float.h>
+#include <math.h>
 #include <stdint.h>
 
 static matrix_status checked_offset(const matrix_view *view, size_t row,
@@ -139,4 +141,51 @@ matrix_status matrix_view_col_slice(const matrix_view *view, size_t col,
     }
     return matrix_view_init(out, view->data, view->capacity, base,
                             view->rows, 1, view->row_stride, view->col_stride);
+}
+
+matrix_status matrix_view_reduce(const matrix_view *view, matrix_stats *out)
+{
+    if (out == NULL) {
+        return MATRIX_INVALID_ARGUMENT;
+    }
+    const matrix_status status = validate_view(view);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+
+    const float first = view->data[view->base];
+    if (!isfinite(first)) {
+        return MATRIX_NONFINITE;
+    }
+    matrix_stats result = {.sum = 0.0, .min = first, .max = first};
+
+    /* Validation bounds the maximum offset, so all smaller logical
+     * coordinates are safe without repeating overflow checks per element.
+     */
+    for (size_t i = 0; i < view->rows; ++i) {
+        const size_t row_base = view->base + i * view->row_stride;
+        for (size_t j = 0; j < view->cols; ++j) {
+            const float value = view->data[row_base + j * view->col_stride];
+            if (!isfinite(value)) {
+                return MATRIX_NONFINITE;
+            }
+            const double term = (double)value;
+            if ((term > 0.0 && result.sum > DBL_MAX - term) ||
+                (term < 0.0 && result.sum < -DBL_MAX - term)) {
+                return MATRIX_OVERFLOW;
+            }
+            result.sum += term;
+            if (!isfinite(result.sum)) {
+                return MATRIX_OVERFLOW;
+            }
+            if (value < result.min) {
+                result.min = value;
+            }
+            if (value > result.max) {
+                result.max = value;
+            }
+        }
+    }
+    *out = result;
+    return MATRIX_OK;
 }

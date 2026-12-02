@@ -9,12 +9,13 @@ borrowed views, and the performance consequences of matrix traversal order.
 - Row-major, column-major, and general positive-stride layouts.
 - Checked offset arithmetic and logical and physical bounds.
 - Zero-copy row and column slices with checked indexing.
+- One-pass, const-correct sum, minimum, and maximum over logical views.
 - A deterministic CLI demonstration and debug/release tests.
 
 The demo deliberately interprets one unchanged buffer in two different ways.
 It does not rearrange the data.
 
-Planned: reductions, transpose, reference matrix
+Planned: transpose, reference matrix
 multiplication, alternate loop order, and an optimized benchmark. These are
 not implemented yet. See [the design notes](docs/design.md).
 
@@ -47,6 +48,14 @@ A column slice has shape `rows x 1` and base `base + col * col_stride`.
 Both preserve the backing pointer, capacity, and strides, so the same checked
 accessor works for contiguous and noncontiguous slices. No elements are copied.
 The backing array must remain alive for every slice.
+
+## Reductions
+
+`matrix_view_reduce` returns a `matrix_stats` result in one traversal, using
+`double` for the sum and `float` for the extrema. It works on slices and
+noncontiguous views, rejects NaN and infinity, and leaves the result unchanged
+on error. Floating-point addition still rounds. See the design notes for the
+numerical assumptions and tie policy.
 
 ## License
 

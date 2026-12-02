@@ -37,15 +37,41 @@ multiplication, and measurement of two loop orders at `-O2`.
 - Slices are read-only through this API; writes through another valid alias are
   visible to subsequent accesses. No concurrent unsynchronized writes are allowed.
 
+## Reduction contract
+
+- `matrix_view_reduce` computes sum, min, and max in one logical row-first pass.
+  Repeated logical offsets count once per coordinate, not once per address.
+- Validate the full view before reading. Positive strides and the validated
+  maximum offset prove all inner-loop offset arithmetic is representable and
+  inside the backing array. No unused one-past-stride pointer is formed.
+- All selected inputs must be finite. NaN and either infinity return
+  `MATRIX_NONFINITE`; nonfinite values outside the view are ignored.
+- Sum uses `double` accumulation starting at positive zero. Min and max use
+  `float`, initialized from the first logical value; equal values retain the
+  first occurrence (including the sign of zero). Addition is not exact in
+  general and the logical traversal order can affect the sum.
+- Supported numerical environment: IEEE-style binary32 float and binary64
+  double, default round-to-nearest, nontrapping arithmetic, and no fast-math.
+  This is a platform/project assumption, not a universal C guarantee. A
+  range check and a finite-result check report `MATRIX_OVERFLOW` if needed.
+- Empty shapes remain invalid. Output storage must be writable and disjoint
+  from the input data and view metadata. Publish the local result only after
+  success; any reported error leaves the caller's result unchanged.
+- Tests cover exact small values, a cancellation example benefiting from
+  double precision, fractional tolerance, extrema ties, slices, overlapping
+  logical elements, invalid metadata, and nonfinite inputs.
+
 ## Planned increments
 
 1. Checked matrix-view foundation (complete).
 2. Row and column slices (complete).
-3. Const-correct numerical reductions and materialized transpose.
-4. Reference matrix multiplication and numerical comparison policy.
-5. Alternate loop order and a repeatable optimized benchmark.
-6. Integration, portability checks, CI, and final measured documentation.
+3. Const-correct numerical reductions (complete).
+4. Materialized transpose.
+5. Reference matrix multiplication and numerical comparison policy.
+6. Alternate loop order.
+7. Repeatable optimized benchmark.
+8. Integration, portability checks, CI, and final measured documentation.
 
-Numerical input restrictions, output aliasing, tolerances, and benchmark
+Matrix multiplication output aliasing, tolerances, and benchmark
 methodology will be finalized before their respective implementations. No
 performance results are claimed before actual measurement.

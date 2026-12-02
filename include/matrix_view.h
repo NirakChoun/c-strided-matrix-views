@@ -7,7 +7,8 @@ typedef enum {
     MATRIX_OK = 0,
     MATRIX_INVALID_ARGUMENT,
     MATRIX_OVERFLOW,
-    MATRIX_OUT_OF_BOUNDS
+    MATRIX_OUT_OF_BOUNDS,
+    MATRIX_NONFINITE
 } matrix_status;
 
 /* Borrowed, read-only view. The backing array must outlive the view.
@@ -49,5 +50,18 @@ matrix_status matrix_view_row_slice(const matrix_view *view, size_t row,
                                     matrix_view *out);
 matrix_status matrix_view_col_slice(const matrix_view *view, size_t col,
                                     matrix_view *out);
+
+/* One-pass reductions over logical elements, including repeated offsets. */
+typedef struct {
+    double sum;
+    float min;
+    float max;
+} matrix_stats;
+
+/* Finite inputs only; double accumulation in logical row-first order.
+ * On error, *out is unchanged. Output must not overlap the input storage
+ * or view metadata. Equal extrema retain the first encountered value.
+ */
+matrix_status matrix_view_reduce(const matrix_view *view, matrix_stats *out);
 
 #endif

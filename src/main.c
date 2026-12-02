@@ -20,6 +20,18 @@ static matrix_status print_matrix(const matrix_view *view)
     return MATRIX_OK;
 }
 
+static matrix_status print_stats(const matrix_view *view)
+{
+    matrix_stats stats;
+    const matrix_status status = matrix_view_reduce(view, &stats);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    printf("Sum: %.1f, min: %.1f, max: %.1f\n",
+           stats.sum, (double)stats.min, (double)stats.max);
+    return MATRIX_OK;
+}
+
 static matrix_status print_slices(const matrix_view *view)
 {
     matrix_view row;
@@ -38,8 +50,16 @@ static matrix_status print_slices(const matrix_view *view)
     if (status != MATRIX_OK) {
         return status;
     }
+    status = print_stats(&row);
+    if (status != MATRIX_OK) {
+        return status;
+    }
     printf("Column 1 (%zu x %zu):\n", col.rows, col.cols);
-    return print_matrix(&col);
+    status = print_matrix(&col);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+    return print_stats(&col);
 }
 
 int main(int argc, char *argv[])
@@ -65,8 +85,12 @@ int main(int argc, char *argv[])
         fputs("Error: matrix access failed\n", stderr);
         return EXIT_FAILURE;
     }
+    if (print_stats(&row_major) != MATRIX_OK) {
+        fputs("Error: matrix reduction failed\n", stderr);
+        return EXIT_FAILURE;
+    }
     if (print_slices(&row_major) != MATRIX_OK) {
-        fputs("Error: matrix slicing failed\n", stderr);
+        fputs("Error: slice demonstration failed\n", stderr);
         return EXIT_FAILURE;
     }
     puts("Column-major view (2 x 3):");
@@ -74,8 +98,12 @@ int main(int argc, char *argv[])
         fputs("Error: matrix access failed\n", stderr);
         return EXIT_FAILURE;
     }
+    if (print_stats(&col_major) != MATRIX_OK) {
+        fputs("Error: matrix reduction failed\n", stderr);
+        return EXIT_FAILURE;
+    }
     if (print_slices(&col_major) != MATRIX_OK) {
-        fputs("Error: matrix slicing failed\n", stderr);
+        fputs("Error: slice demonstration failed\n", stderr);
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

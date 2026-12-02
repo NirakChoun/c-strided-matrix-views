@@ -1,6 +1,8 @@
 #include "matrix_view.h"
 
 #include <assert.h>
+#include <float.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -196,6 +198,95 @@ static void test_slice_errors(void)
     expect_metadata(&out, &original);
 }
 
+static void expect_stats(const matrix_view *view, double sum, float min, float max)
+{
+    matrix_stats actual;
+    assert(matrix_view_reduce(view, &actual) == MATRIX_OK);
+    assert(actual.sum == sum);
+    assert(actual.min == min);
+    assert(actual.max == max);
+}
+
+static void test_reductions(void)
+{
+    const float data[] = {1, 2, 3, 4, 5, 6};
+    matrix_view view;
+    matrix_view slice;
+    assert(matrix_view_row_major(&view, data, 6, 2, 3) == MATRIX_OK);
+    expect_stats(&view, 21, 1, 6);
+    assert(matrix_view_row_slice(&view, 1, &slice) == MATRIX_OK);
+    expect_stats(&slice, 15, 4, 6);
+    assert(matrix_view_col_slice(&view, 1, &slice) == MATRIX_OK);
+    expect_stats(&slice, 7, 2, 5);
+    assert(matrix_view_col_major(&view, data, 6, 2, 3) == MATRIX_OK);
+    expect_stats(&view, 21, 1, 6);
+    assert(matrix_view_row_slice(&view, 1, &slice) == MATRIX_OK);
+    expect_stats(&slice, 12, 2, 6);
+    assert(matrix_view_col_slice(&view, 1, &slice) == MATRIX_OK);
+    expect_stats(&slice, 7, 3, 4);
+
+    const float strided[] = {99, -8, 99, -2, 99, -4, 99, -6};
+    assert(matrix_view_init(&view, strided, 8, 1, 2, 2, 4, 2) == MATRIX_OK);
+    expect_stats(&view, -20, -8, -2);
+    assert(matrix_view_init(&view, data, 6, 0, 2, 2, 1, 1) == MATRIX_OK);
+    expect_stats(&view, 8, 1, 3); /* Logical offset 1 occurs twice. */
+    assert(matrix_view_init(&view, data, 6, 5, 1, 1, SIZE_MAX, SIZE_MAX) == MATRIX_OK);
+    expect_stats(&view, 6, 6, 6);
+}
+
+static void test_reduction_numerics(void)
+{
+    matrix_view view;
+    const float mixed[] = {16777216.0f, 1.0f, -16777216.0f};
+    assert(matrix_view_row_major(&view, mixed, 3, 1, 3) == MATRIX_OK);
+    expect_stats(&view, 1.0, -16777216.0f, 16777216.0f);
+    const float large[] = {FLT_MAX, FLT_MAX};
+    assert(matrix_view_row_major(&view, large, 2, 1, 2) == MATRIX_OK);
+    expect_stats(&view, 2.0 * (double)FLT_MAX, FLT_MAX, FLT_MAX);
+    const float fraction[] = {0.1f, 0.2f, -0.3f};
+    assert(matrix_view_row_major(&view, fraction, 3, 1, 3) == MATRIX_OK);
+    matrix_stats stats;
+    assert(matrix_view_reduce(&view, &stats) == MATRIX_OK);
+    assert(fabs(stats.sum) < 1e-7);
+    assert(stats.min == -0.3f && stats.max == 0.2f);
+    const float zero[] = {-0.0f, 0.0f};
+    assert(matrix_view_row_major(&view, zero, 2, 1, 2) == MATRIX_OK);
+    assert(matrix_view_reduce(&view, &stats) == MATRIX_OK);
+    assert(stats.sum == 0.0 && stats.min == 0.0f && stats.max == 0.0f);
+    assert(signbit(stats.min) && signbit(stats.max));
+}
+
+static void test_reduction_errors(void)
+{
+    const float data[] = {1, 2, 3, 4, 5, 6};
+    matrix_view view;
+    assert(matrix_view_row_major(&view, data, 6, 2, 3) == MATRIX_OK);
+    matrix_stats out = {.sum = 42, .min = -7, .max = 9};
+    assert(matrix_view_reduce(NULL, &out) == MATRIX_INVALID_ARGUMENT);
+    assert(matrix_view_reduce(&view, NULL) == MATRIX_INVALID_ARGUMENT);
+    matrix_view invalid = view;
+    invalid.rows = 0;
+    assert(matrix_view_reduce(&invalid, &out) == MATRIX_INVALID_ARGUMENT);
+    invalid = view;
+    invalid.capacity = 1;
+    assert(matrix_view_reduce(&invalid, &out) == MATRIX_OUT_OF_BOUNDS);
+    invalid = view;
+    invalid.row_stride = SIZE_MAX;
+    assert(matrix_view_reduce(&invalid, &out) == MATRIX_OVERFLOW);
+
+    const float nonfinite[][3] = {
+        {NAN, 1, 2}, {1, NAN, 2}, {1, 2, INFINITY}, {1, -INFINITY, 2}
+    };
+    for (size_t i = 0; i < sizeof nonfinite / sizeof nonfinite[0]; ++i) {
+        assert(matrix_view_row_major(&view, nonfinite[i], 3, 1, 3) == MATRIX_OK);
+        assert(matrix_view_reduce(&view, &out) == MATRIX_NONFINITE);
+        assert(out.sum == 42 && out.min == -7 && out.max == 9);
+    }
+    /* A nonfinite value outside the logical view must not be visited. */
+    assert(matrix_view_init(&view, nonfinite[1], 3, 0, 1, 2, 1, 2) == MATRIX_OK);
+    expect_stats(&view, 3, 1, 2);
+}
+
 int main(void)
 {
     test_layouts();
@@ -204,6 +295,9 @@ int main(void)
     test_slices();
     test_nested_slices();
     test_slice_errors();
+    test_reductions();
+    test_reduction_numerics();
+    test_reduction_errors();
     puts("PASS: matrix view tests");
     return 0;
 }
