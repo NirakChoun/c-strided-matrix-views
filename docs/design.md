@@ -142,12 +142,60 @@ multiplication, and measurement of two loop orders at `-O2`.
   while i-j-k keeps one scalar sum and stores it once. The total asymptotic
   work remains O(M*K*N) and extra space remains O(1). Locality, vectorization
   and repeated output accesses may affect measured performance. No speedup
-  is guaranteed; measure both on identical inputs at -O2 in increment 7.
+  is guaranteed; the benchmark measures both on identical inputs at -O2.
 - Both algorithms run all previous multiplication fixtures. Additional
   tests compare finite outputs for four shapes and all four input layout
   combinations with the documented bounded-fixture tolerance. NaN-filled
   destinations and repeat calls verify initialization and untouched surplus
   capacity. Independent known-answer fixtures remain the correctness anchor.
+
+## Benchmark methodology
+
+- The `bench M K N trials` CLI measures row-major A (M x K) and B (K x N)
+  with identical inputs and two separate caller-owned row-major double output
+  arrays (M x N). Dimensions are decimal integers 1..1024, trials 2..30.
+  These are workload limits, not general library limits. Check element and
+  byte counts before allocation, check every allocation, and free all four
+  buffers on every exit path after allocation. No allocation is timed.
+- A fixed 32-bit unsigned LCG seed (12345) generates A then B. Each float
+  is an integer in [-128,127] divided by 128. Products are integer multiples
+  of 2^-14 and partial sums have integer numerators of magnitude at most
+  K*16384 <= 2^24. Thus every product and partial sum is exactly representable
+  in binary64. Equality checks are exact for this workload, not a general
+  floating-point equivalence policy. The checksum sums all reference outputs
+  over timed trials; its numerator is bounded by 30*1024^2*2^24 < 2^49 and
+  is also exactly representable. The CLI smoke test independently checks a
+  known checksum from integer arithmetic. Existing known-answer library tests
+  are still needed because agreement alone cannot rule out a shared bug.
+- Two untimed warmups of each implementation initialize output storage and
+  exercise the code. Timed pairs alternate which algorithm runs first.
+  Both call the existing public checked APIs, with their input validation
+  and algorithm-specific initialization included. Input allocation, setup,
+  output comparison and printing are excluded. No extra output clearing is
+  imposed on either algorithm. Timing one call per sample measures elapsed
+  wall time using POSIX CLOCK_MONOTONIC, not CPU time. A failed clock call
+  or nonpositive elapsed interval is an error. No clock-overhead subtraction
+  is attempted; choose larger dimensions when elapsed times approach timer
+  overhead/resolution. Printed precision does not imply timer accuracy.
+- Compare all output elements after every warmup and timed pair; reject
+  nonfinite/mismatching outputs. Consume results in a printed checksum.
+  Calls use a separately compiled matrix-view translation unit; the standard
+  build has no LTO. This makes the computation observable without volatile
+  accesses in the kernels. Re-evaluate observability if adding LTO or other
+  build changes.
+- Report each sample in milliseconds, median (average of the two middle
+  values for even counts), minimum, maximum, conventional GFLOP/s computed
+  as 2*M*K*N divided by median seconds and 10^9, and speedup as the ratio
+  of i-j-k median to i-k-j median. This operation count describes the
+  mathematical workload, not measured hardware instructions or peak FLOPS.
+- Use only the -O2 unsanitized build for performance interpretation. Small
+  debug/release CLI runs test correctness and format, not speed. Use several
+  larger shapes, repeat experiments, record compiler version, flags, hardware,
+  OS, trial counts, system load and power/thermal conditions. Alternation and
+  warmups reduce some biases but do not establish identical cache state,
+  CPU frequency, core scheduling or thermal conditions. Locality and compiler
+  vectorization are hypotheses, not measured counters; the speedup may vary
+  or reverse. No timing threshold is a test pass/fail requirement.
 
 ## Planned increments
 
@@ -157,8 +205,7 @@ multiplication, and measurement of two loop orders at `-O2`.
 4. Materialized transpose (complete).
 5. Reference matrix multiplication and numerical comparison policy (complete).
 6. Alternate loop order (complete).
-7. Repeatable optimized benchmark.
+7. Repeatable optimized benchmark (complete; target-machine measurements pending).
 8. Integration, portability checks, CI, and final measured documentation.
 
-Benchmark methodology will be finalized before implementation. No
-performance results are claimed before actual measurement.
+No target-machine performance results are claimed before actual measurement.

@@ -22,9 +22,9 @@ test-release: build/release/test_matrix_view build/release/matrix_demo
 	./build/release/test_matrix_view
 	sh tests/test_cli.sh ./build/release/matrix_demo
 
-build/debug/matrix_demo: build/debug/src/main.o build/debug/src/matrix_view.o
+build/debug/matrix_demo: build/debug/src/main.o build/debug/src/matrix_view.o build/debug/src/benchmark.o
 	$(CC) $(LDFLAGS) $(SAN) $^ $(LDLIBS) -o $@
-build/release/matrix_demo: build/release/src/main.o build/release/src/matrix_view.o
+build/release/matrix_demo: build/release/src/main.o build/release/src/matrix_view.o build/release/src/benchmark.o
 	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
 build/debug/test_matrix_view: build/debug/tests/test_matrix_view.o build/debug/src/matrix_view.o
 	$(CC) $(LDFLAGS) $(SAN) $^ $(LDLIBS) -o $@
@@ -38,7 +38,7 @@ build/release/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(COMMON) $(CFLAGS) $(RELEASE) -UNDEBUG -MMD -MP -c $< -o $@
 
-DEPS := $(foreach mode,debug release,$(addprefix build/$(mode)/,src/main.d src/matrix_view.d tests/test_matrix_view.d))
+DEPS := $(foreach mode,debug release,$(addprefix build/$(mode)/,src/main.d src/matrix_view.d src/benchmark.d tests/test_matrix_view.d))
 -include $(DEPS)
 
 clean:

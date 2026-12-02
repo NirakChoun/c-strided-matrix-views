@@ -1,4 +1,5 @@
 #include "matrix_view.h"
+#include "benchmark.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,8 +119,11 @@ static matrix_status print_matmul(const matrix_view *a)
 
 int main(int argc, char *argv[])
 {
+    if (argc == 6 && strcmp(argv[1], "bench") == 0) {
+        return benchmark_run(&argv[2]);
+    }
     if (argc != 2 || strcmp(argv[1], "demo") != 0) {
-        fputs("Usage: matrix_demo demo\n", stderr);
+        fputs("Usage: matrix_demo demo | bench M K N trials\n", stderr);
         return EXIT_FAILURE;
     }
 

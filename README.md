@@ -13,13 +13,14 @@ borrowed views, and the performance consequences of matrix traversal order.
 - Checked materialized transpose into caller-owned row-major storage.
 - Reference i-j-k and alternative i-k-j matrix multiplication with
   double-precision results.
+- A repeatable benchmark with raw samples, median, range, GFLOP/s and speedup.
 - A deterministic CLI demonstration and debug/release tests.
 
 The demo deliberately interprets one unchanged buffer in two different ways.
 The transpose demonstration separately writes the transposed values into a
 new buffer, leaving the source unchanged.
 
-Planned: an optimized benchmark. It is not implemented yet. See [the design notes](docs/design.md).
+See [the design notes](docs/design.md) for the API contracts and methodology.
 
 ## Build and test
 
@@ -78,9 +79,43 @@ before writing. The input arrays and metadata must not overlap the output.
 Both loop orders use double accumulation and the same validation. The i-k-j
 version initializes each output row and updates it while traversing a row of B.
 For row-major B, this gives unit-stride access to B and C in the inner loop.
-This is a locality hypothesis, not a measured speedup. Both algorithms run
+The expected locality improvement is a hypothesis to test with the benchmark.
+Both algorithms run
 through the same known-answer and error tests plus agreement checks; see the
 design notes for numerical assumptions and test tolerances.
+
+## Benchmark
+
+Build and test as above, then use the unsanitized release executable:
+
+```sh
+./build/release/matrix_demo bench 128 128 128 6
+./build/release/matrix_demo bench 256 256 256 6
+./build/release/matrix_demo bench 512 512 512 6
+```
+
+Arguments are `M K N trials`: dimensions 1..1024, trials 2..30. Use even
+trial counts for equal numbers of first/second runs. The benchmark compares
+row-major inputs with deterministic dyadic values, two warmups per algorithm,
+and alternating timed order. Every pair is checked element by element. All
+reported times include public API validation and output initialization where
+applicable; allocation, input generation, checks and reporting are outside
+the timed intervals. `GFLOP/s` uses the conventional `2*M*K*N` operation count.
+Timing values depend on hardware, compiler, workload and system conditions.
+The small debug benchmark in the CLI tests checks functionality only.
+
+Capture the actual environment and output before interpreting results:
+
+```sh
+uname -sm
+sw_vers
+sysctl -n hw.model hw.memsize
+"$(brew --prefix llvm@22)/bin/clang" --version
+```
+
+Record power/thermal conditions, background load and compiler flags along
+with results. Run with no competing heavy jobs, preferably on AC power.
+No Apple Silicon timing results have been recorded yet.
 
 ## License
 
