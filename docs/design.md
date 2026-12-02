@@ -100,7 +100,7 @@ multiplication, and measurement of two loop orders at `-O2`.
   `MATRIX_NONFINITE`; incompatible dimensions return `MATRIX_INVALID_ARGUMENT`.
   On reported errors, output is unchanged; surplus capacity is untouched.
   Actual pointer validity and truthful capacities remain caller obligations.
-- Both loop orders will use double products and double accumulation, with no
+- Both loop orders use double products and double accumulation, with no
   narrowing to float and no fast-math. This keeps arithmetic precision and
   output representation consistent when comparing memory access patterns.
   Binary32 finite products have magnitude less than 2^256 and fit exactly in
@@ -116,15 +116,38 @@ multiplication, and measurement of two loop orders at `-O2`.
   all intermediate results are representable. A decimal fixture is checked
   within 1e-7 of its decimal mathematical value (allowing input float rounding)
   and 1e-12 of a separately evaluated long-double expression over the actual
-  float inputs. For future bounded, well-scaled nonexact comparison fixtures,
+  float inputs. For bounded, well-scaled nonexact comparison fixtures,
   use abs(actual - reference) <= 1e-12 + 1e-12 * abs(reference), rejecting
   nonfinite results. These are test-specific tolerances, not a universal
   error bound; cancellation or much larger K requires a scale-aware bound.
   Long double need not provide extra precision on all platforms (e.g. ARM64
   macOS). Exact independently specified integer fixtures anchor correctness.
 - Work is O(M*K*N), plus O(M*K + K*N) validation. Auxiliary space is O(1)
-  beyond caller output; there is no allocation. The upcoming alternative
-  loop order will reuse validation and the same numerical contract.
+  beyond caller output; there is no allocation. Both loop orders reuse
+  validation and the same numerical contract.
+
+## Alternative loop order
+
+- `matrix_view_matmul_ikj` uses the same validated metadata and output
+  contract as the reference. Initialize each output row to positive zero
+  before accumulating. Never read old output values or write surplus capacity.
+- Fix i and k, load A(i,k) once in the source algorithm, then traverse j
+  across B(k,:) and C(i,:). For row-major B, its inner-loop element stride
+  is 1 instead of N in i-j-k; C is also contiguous. For arbitrary B strides,
+  the corresponding inner-loop strides are col_stride versus row_stride.
+- Each C element still receives terms in increasing k, using the same
+  double products and accumulation. Do not assume that equivalent floating-
+  point algorithms in general have bitwise identical results.
+- i-k-j adds O(M*N) initialization and repeatedly updates output elements,
+  while i-j-k keeps one scalar sum and stores it once. The total asymptotic
+  work remains O(M*K*N) and extra space remains O(1). Locality, vectorization
+  and repeated output accesses may affect measured performance. No speedup
+  is guaranteed; measure both on identical inputs at -O2 in increment 7.
+- Both algorithms run all previous multiplication fixtures. Additional
+  tests compare finite outputs for four shapes and all four input layout
+  combinations with the documented bounded-fixture tolerance. NaN-filled
+  destinations and repeat calls verify initialization and untouched surplus
+  capacity. Independent known-answer fixtures remain the correctness anchor.
 
 ## Planned increments
 
@@ -133,7 +156,7 @@ multiplication, and measurement of two loop orders at `-O2`.
 3. Const-correct numerical reductions (complete).
 4. Materialized transpose (complete).
 5. Reference matrix multiplication and numerical comparison policy (complete).
-6. Alternate loop order.
+6. Alternate loop order (complete).
 7. Repeatable optimized benchmark.
 8. Integration, portability checks, CI, and final measured documentation.
 

@@ -305,3 +305,35 @@ matrix_status matrix_view_matmul_ijk(const matrix_view *a, const matrix_view *b,
     }
     return MATRIX_OK;
 }
+
+matrix_status matrix_view_matmul_ikj(const matrix_view *a, const matrix_view *b,
+                                     double *out, size_t out_capacity)
+{
+    const matrix_status status = validate_matmul(a, b, out, out_capacity);
+    if (status != MATRIX_OK) {
+        return status;
+    }
+
+    for (size_t i = 0; i < a->rows; ++i) {
+        const size_t a_row = a->base + i * a->row_stride;
+        const size_t c_row = i * b->cols;
+        /* Each output row starts at positive zero, regardless of its
+         * previous contents. Only the logical output is initialized.
+         */
+        for (size_t j = 0; j < b->cols; ++j) {
+            out[c_row + j] = 0.0;
+        }
+        for (size_t k = 0; k < a->cols; ++k) {
+            const double lhs = (double)a->data[a_row + k * a->col_stride];
+            const size_t b_row = b->base + k * b->row_stride;
+            /* For row-major B, both B and C advance by one element.
+             * Each C element still receives its terms in increasing k.
+             */
+            for (size_t j = 0; j < b->cols; ++j) {
+                const double rhs = (double)b->data[b_row + j * b->col_stride];
+                out[c_row + j] += lhs * rhs;
+            }
+        }
+    }
+    return MATRIX_OK;
+}

@@ -11,15 +11,15 @@ borrowed views, and the performance consequences of matrix traversal order.
 - Zero-copy row and column slices with checked indexing.
 - One-pass, const-correct sum, minimum, and maximum over logical views.
 - Checked materialized transpose into caller-owned row-major storage.
-- Reference i-j-k matrix multiplication with double-precision results.
+- Reference i-j-k and alternative i-k-j matrix multiplication with
+  double-precision results.
 - A deterministic CLI demonstration and debug/release tests.
 
 The demo deliberately interprets one unchanged buffer in two different ways.
 The transpose demonstration separately writes the transposed values into a
 new buffer, leaving the source unchanged.
 
-Planned: alternate matrix multiplication loop order and an optimized
-benchmark. These are not implemented yet. See [the design notes](docs/design.md).
+Planned: an optimized benchmark. It is not implemented yet. See [the design notes](docs/design.md).
 
 ## Build and test
 
@@ -70,12 +70,17 @@ alias; in-place transpose is not supported. See the design notes.
 
 ## Matrix multiplication
 
-`matrix_view_matmul_ijk` multiplies compatible read-only float views into a
+`matrix_view_matmul_ijk` and `matrix_view_matmul_ikj` multiply compatible
+read-only float views into a
 caller-owned, contiguous row-major `double` array. The output shape is
 `a.rows x b.cols`. Dimensions, capacity, and finite input values are checked
 before writing. The input arrays and metadata must not overlap the output.
-Both planned loop orders use double accumulation for a fair comparison;
-see the design notes for numerical assumptions and test tolerances.
+Both loop orders use double accumulation and the same validation. The i-k-j
+version initializes each output row and updates it while traversing a row of B.
+For row-major B, this gives unit-stride access to B and C in the inner loop.
+This is a locality hypothesis, not a measured speedup. Both algorithms run
+through the same known-answer and error tests plus agreement checks; see the
+design notes for numerical assumptions and test tolerances.
 
 ## License
 

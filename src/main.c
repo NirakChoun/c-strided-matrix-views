@@ -81,7 +81,19 @@ static matrix_status print_transpose(const matrix_view *view)
     return print_matrix(&transposed);
 }
 
-/* Demonstrate a 2 x 3 by 3 x 2 product with a known answer. */
+static void print_product(const char *order, const double *result,
+                          size_t rows, size_t cols)
+{
+    printf("Matrix multiplication %s (%zu x %zu):\n", order, rows, cols);
+    for (size_t i = 0; i < rows; ++i) {
+        for (size_t j = 0; j < cols; ++j) {
+            printf("%s%.1f", j == 0 ? "" : " ", result[i * cols + j]);
+        }
+        putchar('\n');
+    }
+}
+
+/* Demonstrate both loop orders on the same known-answer product. */
 static matrix_status print_matmul(const matrix_view *a)
 {
     const float data[] = {1, 0, 0, 1, 1, 1};
@@ -95,13 +107,12 @@ static matrix_status print_matmul(const matrix_view *a)
     if (status != MATRIX_OK) {
         return status;
     }
-    printf("Matrix multiplication i-j-k (%zu x %zu):\n", a->rows, b.cols);
-    for (size_t i = 0; i < a->rows; ++i) {
-        for (size_t j = 0; j < b.cols; ++j) {
-            printf("%s%.1f", j == 0 ? "" : " ", result[i * b.cols + j]);
-        }
-        putchar('\n');
+    print_product("i-j-k", result, a->rows, b.cols);
+    status = matrix_view_matmul_ikj(a, &b, result, 4);
+    if (status != MATRIX_OK) {
+        return status;
     }
+    print_product("i-k-j", result, a->rows, b.cols);
     return MATRIX_OK;
 }
 

@@ -39,6 +39,9 @@ Transpose (3 x 2):
 Matrix multiplication i-j-k (2 x 2):
 4.0 5.0
 10.0 11.0
+Matrix multiplication i-k-j (2 x 2):
+4.0 5.0
+10.0 11.0
 OUTPUT
 "$exe" demo > "$tmp/out" 2> "$tmp/err"
 cmp "$tmp/expected" "$tmp/out"
